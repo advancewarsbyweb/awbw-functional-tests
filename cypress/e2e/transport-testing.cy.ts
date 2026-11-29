@@ -31,6 +31,15 @@ describe('transport-tests', () => {
     cy.loginFrontend(accountData.StandardAccount, accountData.StandardAccountPass);
   });
 
+  // Resign each started game, even after a failure, so no game is left active
+  let startedGame: string | undefined;
+  afterEach(function () {
+    if (startedGame) {
+      cy.resignGame(data.TestURL, startedGame, accountData.StandardAccountPass);
+    }
+    startedGame = undefined;
+  });
+
   // End both players' turns
   const endDay = () => {
     cy.endTurn();
@@ -48,6 +57,7 @@ describe('transport-tests', () => {
         cy.joinAgainAsAnotherCountry(data.TestURL, gameID);
         cy.setCOForAllPlayers(data.TestURL, gameID, ANDY);
         cy.startGame(data.TestURL, gameID);
+        cy.then(() => (startedGame = gameID));
         cy.contains(uuid).should('be.visible');
         cy.enterGame(data.TestURL, uuid);
 
@@ -108,6 +118,7 @@ describe('transport-tests', () => {
         cy.joinAgainAsAnotherCountry(data.TestURL, gameID);
         cy.setCOForAllPlayers(data.TestURL, gameID, ANDY);
         cy.startGame(data.TestURL, gameID);
+        cy.then(() => (startedGame = gameID));
         cy.contains(uuid).should('be.visible');
         cy.enterGame(data.TestURL, uuid);
 

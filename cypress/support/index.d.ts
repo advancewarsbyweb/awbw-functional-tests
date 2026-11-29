@@ -17,6 +17,8 @@ declare namespace Cypress {
 
     resign(password: string): void;
 
+    resignGame(baseUrl: string, gameID: string, password: string): void;
+
     endTurn(): void;
 
     buildUnitOnNthBuilding(position: number, unit?: string): void;
@@ -39,6 +41,8 @@ declare namespace Cypress {
     ): Chainable<string>;
 
     setCOForAllPlayers(baseUrl: string, gameID: string, coID: number): void;
+
+    setCOs(baseUrl: string, gameID: string, coIDs: number[]): void;
 
     unitAt(x: number, y: number): Chainable<JQuery<HTMLElement>>;
 
@@ -71,6 +75,24 @@ declare namespace Cypress {
     displayedHpAt(x: number, y: number): Chainable<number>;
 
     fundsOf(country: string): Chainable<number>;
+
+    unitNameAt(x: number, y: number): Chainable<string>;
+
+    noUnitNamedAt(x: number, y: number, name: string): Chainable<void>;
+
+    attackInPlace(x: number, y: number, targetX: number, targetY: number): void;
+
+    activatePower(power: 'cop' | 'scop'): void;
+
+    missileTargets(): Chainable<number[][]>;
+
+    uploadTestMap(baseUrl: string, file: string, name: string): Chainable<string>;
+
+    placeUnitsInEditor(
+      baseUrl: string,
+      mapId: string,
+      units: { country: string; unit: string; x: number; y: number; hp?: number }[]
+    ): Chainable<void>;
 
     joinAgainAsAnotherCountry(baseUrl: string, gameID: string, coID?: number): void;
 
