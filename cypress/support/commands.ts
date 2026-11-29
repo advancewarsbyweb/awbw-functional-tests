@@ -133,6 +133,10 @@ const recordSocketMessages = (win: Window) => {
   );
 };
 const socketMessages = (win: Window) => (win as unknown as Recording).awbwMessages ?? [];
+// The page has played out every reply it received (HP icons are updated only then)
+const pageIdle = (win: Window) =>
+  pageVar(win, 'ongoingAction') === false &&
+  (pageVar<unknown[]>(win, 'actionQueue') ?? []).length === 0;
 
 // Reload and wait for the page to finish setting up (menus opened before then get closed)
 Cypress.Commands.add('reloadGame', () => {
@@ -403,11 +407,10 @@ Cypress.Commands.add('fireAt', (x: number, y: number) => {
       cy.window({ timeout: 15000 }).should((win) => {
         const target = Cypress.$(win.document).find(`.game-unit[data-unit-id="${targetID}"]`);
         const replied = socketMessages(win).some((m) => /"action":\s*"Fire"/.test(String(m)));
-        const idle =
-          pageVar(win, 'ongoingAction') === false &&
-          (pageVar<unknown[]>(win, 'actionQueue') ?? []).length === 0;
         expect(
-          target.length === 0 || target.find('.unit-ricon').is(':visible') || (replied && idle),
+          target.length === 0 ||
+            target.find('.unit-ricon').is(':visible') ||
+            (replied && pageIdle(win)),
           'attack played out'
         ).to.equal(true);
       });
@@ -471,7 +474,8 @@ const findMissileCoords = (body: unknown): { x: number; y: number }[] | undefine
 };
 
 // Where the power's missiles landed, from the power's message on the game's websocket (the
-// same missileCoords a replay's Power action carries). Call it after activatePower.
+// same missileCoords a replay's Power action carries). Call it after activatePower. Yields once
+// the page has played the power out, so HP read after it is current.
 Cypress.Commands.add('missileTargets', () => {
   return cy
     .window({ timeout: 20000 })
@@ -480,6 +484,7 @@ Cypress.Commands.add('missileTargets', () => {
         socketMessages(win).some((m) => findMissileCoords(m)),
         "missileCoords in the power's message"
       ).to.equal(true);
+      expect(pageIdle(win), 'power played out').to.equal(true);
     })
     .then((win) => {
       const msg = socketMessages(win).find((m) => findMissileCoords(m));
