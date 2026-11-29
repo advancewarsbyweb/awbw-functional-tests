@@ -2,5 +2,11 @@
   "TestURL": "https://awbw.amarriner.com/",
   "MapOnePrefsId": "22313",
   "BlackBoatMapId": "190269",
-  "TransportMapId": "190643"
+  "TransportMapId": "190643",
+  "MissileTieMapId": "190734",
+  "MissileBestMapId": "190735",
+  "MissileAirMapId": "190736",
+  "MissileRachelMapId": "190737",
+  "MissileSturmMapId": "190738",
+  "MissileFloorMapId": "190739"
 }

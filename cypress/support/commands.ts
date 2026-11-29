@@ -178,6 +178,25 @@ Cypress.Commands.add('setCOForAllPlayers', (baseUrl: string, gameID: string, coI
       .its('body')
       .should('equal', true);
   });
+});
+
+// Set each player's CO before the game starts, in the order the players are listed
+// (the game's creator first). coIDs are AWBW's: 1 is Andy
+Cypress.Commands.add('setCOs', (baseUrl: string, gameID: string, coIDs: number[]) => {
+  cy.visit(`${baseUrl}/yourgames.php#game_${gameID}`);
+  cy.get(`[id^="game_${gameID}_p_"][id$="_co_selector"]`)
+    .should('have.length', coIDs.length)
+    .each(($selector, i) => {
+      const playerID = Number($selector.attr('id')!.split('_')[3]);
+      cy.request('POST', `${baseUrl}/api/game/info.php`, {
+        method: 'updateCO',
+        id: Number(gameID),
+        coID: coIDs[i],
+        playerID,
+      })
+        .its('body')
+        .should('equal', true);
+    });
   cy.reload();
 });
 
@@ -207,6 +226,27 @@ Cypress.Commands.add('unitAt', (x: number, y: number) => {
       expect(idAt(win), `a unit at (${x}, ${y})`).not.to.equal(undefined);
     })
     .then((win) => cy.get(`span[data-unit-id="${idAt(win)}"]`));
+});
+
+// Name of the unit on a tile, e.g. 'Md.Tank'
+Cypress.Commands.add('unitNameAt', (x: number, y: number) => {
+  return cy.unitAt(x, y).then(($unit) =>
+    cy.window().then((win) => {
+      const units = unitsInfoOf(win) ?? {};
+      return String(units[$unit.attr('data-unit-id')!]?.units_name);
+    })
+  );
+});
+
+// Waits until the tile holds no unit of that name (destroyed, or never there)
+Cypress.Commands.add('noUnitNamedAt', (x: number, y: number, name: string) => {
+  cy.window().should((win) => {
+    const units = unitsInfoOf(win) ?? {};
+    const there = Object.values(units).find(
+      (u) => u && u.units_carried !== 'Y' && +u.units_x === x && +u.units_y === y
+    );
+    expect(there?.units_name, `unit at (${x}, ${y})`).to.not.equal(name);
+  });
 });
 
 Cypress.Commands.add('buildUnitAt', (x: number, y: number, unit: string) => {
@@ -315,6 +355,23 @@ Cypress.Commands.add('actInPlace', (x: number, y: number, action: string) => {
   cy.chooseAction(action);
 });
 
+// Fire without moving, and wait until the target is damaged or destroyed
+Cypress.Commands.add('attackInPlace', (x: number, y: number, targetX: number, targetY: number) => {
+  cy.unitAt(targetX, targetY)
+    .invoke('attr', 'data-unit-id')
+    .then((targetID) => {
+      cy.actInPlace(x, y, 'Fire');
+      cy.get(`.dmg-square[data-attack-uid="${targetID}"]`).click({ force: true });
+      cy.get('body', { timeout: 15000 }).should(($body) => {
+        const target = $body.find(`.game-unit[data-unit-id="${targetID}"]`);
+        expect(
+          target.length === 0 || target.find('.unit-ricon').is(':visible'),
+          'target damaged or destroyed'
+        ).to.equal(true);
+      });
+    });
+});
+
 // After choosing Fire, click the target
 Cypress.Commands.add('fireAt', (x: number, y: number) => {
   cy.unitAt(x, y)
@@ -351,6 +408,64 @@ Cypress.Commands.add('displayedHpAt', (x: number, y: number) => {
     });
 });
 
+// Activate the CO power ('cop') or super power ('scop') of the player to move
+Cypress.Commands.add('activatePower', (power: 'cop' | 'scop') => {
+  cy.waitForGameSocket();
+  // The power's result comes back on the game's websocket: keep what arrives from here on
+  cy.window().then((win) => {
+    const w = win as unknown as { webSocket: WebSocket; awbwMessages?: unknown[] };
+    w.awbwMessages = [];
+    w.webSocket.addEventListener('message', (e) => w.awbwMessages!.push(e.data));
+  });
+  // Every player has power buttons; only the player to move's ready one is clickable
+  cy.get(`.${power}-button[data-power-clickable="true"]`)
+    .filter(shown)
+    .first()
+    .click({ force: true });
+});
+
+// Find missileCoords anywhere in a response body (an object, or JSON in a string)
+const findMissileCoords = (body: unknown): { x: number; y: number }[] | undefined => {
+  if (typeof body === 'string') {
+    try {
+      return findMissileCoords(JSON.parse(body));
+    } catch {
+      return undefined;
+    }
+  }
+  if (body === null || typeof body !== 'object') return undefined;
+  const coords = (body as { missileCoords?: { x: unknown; y: unknown }[] }).missileCoords;
+  if (Array.isArray(coords)) return coords.map((c) => ({ x: Number(c.x), y: Number(c.y) }));
+  for (const value of Object.values(body)) {
+    const found = findMissileCoords(value);
+    if (found) return found;
+  }
+  return undefined;
+};
+
+// Where the power's missiles landed, from the power's message on the game's websocket (the
+// same missileCoords a replay's Power action carries). Call it after activatePower.
+Cypress.Commands.add('missileTargets', () => {
+  return cy
+    .window({ timeout: 20000 })
+    .should((win) => {
+      const got = (win as unknown as { awbwMessages?: unknown[] }).awbwMessages ?? [];
+      expect(
+        got.some((m) => findMissileCoords(m)),
+        "missileCoords in the power's message"
+      ).to.equal(true);
+    })
+    .then((win) => {
+      const got = (win as unknown as { awbwMessages: unknown[] }).awbwMessages;
+      const msg = got.find((m) => findMissileCoords(m));
+      // AWBW's new "Z" engine marks every unit in a Move or Power record with
+      // "type": "Detailed"; the classic engine never does
+      const zEngine = JSON.stringify(msg).includes('Detailed');
+      Cypress.log({ name: 'engine', message: zEngine ? 'Z' : 'classic' });
+      return findMissileCoords(msg)!.map((c) => [c.x, c.y]);
+    });
+});
+
 // Funds of a country by code: 'os', 'bm', ...
 Cypress.Commands.add('fundsOf', (country: string) => {
   return cy
@@ -379,3 +494,67 @@ Cypress.Commands.add('startGame', (baseUrl: string, gameID: string) => {
   cy.visit(`${baseUrl}/yourgames.php#game_${gameID}`);
   cy.get(`a[onclick*="startURL${gameID})"]`).contains('Start Game').click();
 });
+
+// Uploads a map in AWBW's text format (unpublished) and yields its id. Run it logged in.
+Cypress.Commands.add('uploadTestMap', (baseUrl: string, file: string, name: string) => {
+  cy.visit(baseUrl + 'uploadmap.php');
+  cy.get('select[name="format"]').select('AWBW');
+  cy.get('input[name="mapfile"]').selectFile(file);
+  cy.get('input[name="name"]').type(name);
+  cy.get('form[action="uploadmap.php"] input[type="submit"]').click();
+  cy.wait(3000); // AWBW rate-limits quick page loads
+  cy.visit(baseUrl + 'design.php');
+  return cy
+    .contains('a', name)
+    .invoke('attr', 'href')
+    .then((href) => String(href).match(/maps_id=(\d+)/)?.[1] ?? '');
+});
+
+// Predeploys units on a map of yours with the map editor: each unit as a click with the unit
+// tool would add it (the editor's own unit record), then the editor's own save. Units are named
+// as AWBW names them ("Neotank", "B-Copter"), countries by code ("os", "bm"); hp defaults to 10.
+Cypress.Commands.add(
+  'placeUnitsInEditor',
+  (
+    baseUrl: string,
+    mapId: string,
+    units: { country: string; unit: string; x: number; y: number; hp?: number }[]
+  ) => {
+    cy.visit(baseUrl + `editmap.php?maps_id=${mapId}`);
+    cy.window().its('designMapEditor.baseInfo.units').should('not.be.empty');
+    cy.window().then((w) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const ed = (w as any).designMapEditor;
+      const kinds = ed.baseInfo.units as Record<string, Record<string, unknown>>;
+      const idOf = (name: string) => {
+        const found = Object.entries(kinds).find(([, k]) =>
+          Object.values(k).some(
+            (v) => typeof v === 'string' && v.toLowerCase() === name.toLowerCase()
+          )
+        );
+        if (!found) throw new Error(`no unit named ${name}`);
+        return found[0];
+      };
+      ed.units = (ed.units || []).filter(
+        (old: { units_x: number; units_y: number }) =>
+          !units.some((u) => u.x == old.units_x && u.y == old.units_y)
+      );
+      units.forEach((u) => {
+        const id = idOf(u.unit);
+        ed.units.push({
+          units_id: Number(id),
+          units_x: u.x,
+          units_y: u.y,
+          units_hit_points: u.hp ?? 10,
+          units_code: u.country.toLowerCase(),
+          units_image: kinds[id]?.['units_image'],
+          units_top: u.y * 16,
+          units_left: u.x * 16,
+        });
+      });
+      ed.saveStatus = false;
+      return ed.saveMap();
+    });
+    cy.window().its('designMapEditor.saveStatus').should('equal', true);
+  }
+);
