@@ -73,6 +73,16 @@ Cypress.Commands.add('resign', (password: string) => {
   cy.get('.resign-conf-btn').click();
 });
 
+// Resign a started game so the run leaves no active game behind. In hot seat this resigns the
+// player to move, which ends a 1v1
+Cypress.Commands.add('resignGame', (baseUrl: string, gameID: string, password: string) => {
+  cy.wait(3000); // AWBW rate-limits quick page loads
+  cy.visit(`${baseUrl}/game.php?games_id=${gameID}`);
+  cy.waitForGameSocket();
+  cy.resign(password);
+  cy.contains('has resigned!', { timeout: 10000 }).should('be.visible');
+});
+
 // unit string REQUIRED for airports
 Cypress.Commands.add('buildUnitOnNthBuilding', (position: number, unit: string = 'Infantry') => {
   cy.get(`.game-building`).eq(position).click();
@@ -99,20 +109,37 @@ Cypress.Commands.add(
   }
 );
 
+// A global of the game page, read with eval since it may be declared with `let`
+const pageVar = <T>(win: Window, name: string): T | undefined =>
+  (win as unknown as { eval: (code: string) => T | undefined }).eval(
+    `typeof ${name} === "undefined" ? undefined : ${name}`
+  );
+
 // Wait until the game page's socket is open and its damage table has loaded
 Cypress.Commands.add('waitForGameSocket', () => {
   cy.window({ timeout: 20000 }).should((win) => {
-    expect((win as unknown as { webSocket?: WebSocket }).webSocket?.readyState).to.equal(1);
-    const damage = (win as unknown as { eval: (code: string) => unknown }).eval(
-      'typeof baseDamageValues === "undefined" ? undefined : baseDamageValues'
-    );
-    expect(damage, 'damage table loaded').to.have.property('ATTACK1');
+    expect(pageVar<WebSocket>(win, 'webSocket')?.readyState, 'socket open').to.equal(1);
+    expect(pageVar(win, 'baseDamageValues'), 'damage table loaded').to.have.property('ATTACK1');
   });
 });
 
+// Keep the messages the game's socket receives from here on, in window.awbwMessages
+type Recording = { awbwMessages?: unknown[] };
+const recordSocketMessages = (win: Window) => {
+  const w = win as unknown as Recording;
+  w.awbwMessages = [];
+  pageVar<WebSocket>(win, 'webSocket')!.addEventListener('message', (e) =>
+    w.awbwMessages!.push(e.data)
+  );
+};
+const socketMessages = (win: Window) => (win as unknown as Recording).awbwMessages ?? [];
+
 // Reload and wait for the page to finish setting up (menus opened before then get closed)
 Cypress.Commands.add('reloadGame', () => {
-  cy.intercept('POST', '**/api/game/fetch_actions.php').as('fetchActions');
+  // times: 1, so a later reload's alias doesn't match an earlier reload's request
+  cy.intercept({ method: 'POST', url: '**/api/game/fetch_actions.php', times: 1 }).as(
+    'fetchActions'
+  );
   cy.reload();
   cy.wait('@fetchActions', { timeout: 20000 });
   cy.waitForGameSocket();
@@ -138,18 +165,19 @@ Cypress.Commands.add(
     gamePassword: string = 'asdf'
   ) => {
     cy.visit(`${baseUrl}/create.php?${mapQuery}`);
+    const fundsValue = funds === 0 ? '-1' : String(funds); // the 0 option's value is -1
     // Changing funds reloads the form, unless it's already selected
     cy.get('select[name="funds"]').then((sel) => {
-      if (sel.val() === String(funds)) return;
+      if (sel.val() === fundsValue) return;
       cy.window().then(
         (win) => ((win as unknown as { beforeReload?: boolean }).beforeReload = true)
       );
-      cy.get('select[name="funds"]').select(String(funds));
+      cy.get('select[name="funds"]').select(fundsValue);
       cy.window().should((win) => {
         expect((win as unknown as { beforeReload?: boolean }).beforeReload).to.equal(undefined);
       });
     });
-    cy.get('select[name="funds"]').should('have.value', String(funds));
+    cy.get('select[name="funds"]').should('have.value', fundsValue);
     cy.get('select[name="starting_funds"]').select(String(startingFunds));
     cy.get('input[name="game_name"]').type(gameName);
     cy.get('input[name="game_password"]').type(gamePassword);
@@ -200,12 +228,9 @@ Cypress.Commands.add('setCOs', (baseUrl: string, gameID: string, coIDs: number[]
   cy.reload();
 });
 
-// The page's unitsInfo, read with eval since it's declared with `let`
+// The page's unitsInfo
 type UnitsInfo = Record<string, Record<string, unknown> & { units_x: number; units_y: number }>;
-const unitsInfoOf = (win: Window): UnitsInfo | undefined =>
-  (win as unknown as { eval: (code: string) => UnitsInfo | undefined }).eval(
-    'typeof unitsInfo === "undefined" ? undefined : unitsInfo'
-  );
+const unitsInfoOf = (win: Window) => pageVar<UnitsInfo>(win, 'unitsInfo');
 
 // data-x/data-y go stale after moves, so find the unit through unitsInfo
 Cypress.Commands.add('unitAt', (x: number, y: number) => {
@@ -267,6 +292,9 @@ Cypress.Commands.add('buildUnitAt', (x: number, y: number, unit: string) => {
 
 // Visible menu options. Click them with force: Cypress calls menus near the map edge hidden
 const shown = (_: number, el: HTMLElement) => el.offsetParent !== null;
+// Struck-out options (class "forbidden") are shown but can't be picked
+const available = (_: number, el: HTMLElement) =>
+  shown(_, el) && !el.classList.contains('forbidden');
 
 // Select a unit and click a tile to move to. The page builds the path from mouse position,
 // so send a positioned mousemove first
@@ -296,18 +324,21 @@ Cypress.Commands.add('moveUnitTo', (fromX: number, fromY: number, toX: number, t
   cy.get('.unit-options-game .menu-option').filter(shown).should('not.have.length', 0);
 });
 
-// Names of the open menu's options ([] if none)
+// Names of the open menu's available options ([] if none)
 Cypress.Commands.add('menuOptions', () => {
   return cy
     .get('.unit-options-game')
     .then(($menus) =>
-      Cypress._.map($menus.find('.menu-option').filter(shown), (o) => o.innerText.trim())
+      Cypress._.map($menus.find('.menu-option').filter(available), (o) => o.innerText.trim())
     );
 });
 
 // Pick an action in the open unit menu
 Cypress.Commands.add('chooseAction', (action: string) => {
-  cy.get('.unit-options-game .menu-option').filter(shown).contains(action).click({ force: true });
+  cy.get('.unit-options-game .menu-option')
+    .filter(available)
+    .contains(action)
+    .click({ force: true });
 });
 
 // Wait for the server to apply a move; reloading earlier loses it
@@ -327,8 +358,8 @@ Cypress.Commands.add(
   (fromX: number, fromY: number, toX: number, toY: number, action: string) => {
     cy.moveUnitTo(fromX, fromY, toX, toY);
     cy.chooseAction(action);
-    // Fire waits for fireAt
-    if (action !== 'Fire') {
+    // These move nothing until a target is clicked (fireAt, repairAt)
+    if (!['Fire', 'Repair', 'Unload'].includes(action)) {
       cy.waitUntilMovedFrom(fromX, fromY);
     }
   }
@@ -355,31 +386,31 @@ Cypress.Commands.add('actInPlace', (x: number, y: number, action: string) => {
   cy.chooseAction(action);
 });
 
-// Fire without moving, and wait until the target is damaged or destroyed
+// Fire without moving, and wait until the attack has played out
 Cypress.Commands.add('attackInPlace', (x: number, y: number, targetX: number, targetY: number) => {
-  cy.unitAt(targetX, targetY)
-    .invoke('attr', 'data-unit-id')
-    .then((targetID) => {
-      cy.actInPlace(x, y, 'Fire');
-      cy.get(`.dmg-square[data-attack-uid="${targetID}"]`).click({ force: true });
-      cy.get('body', { timeout: 15000 }).should(($body) => {
-        const target = $body.find(`.game-unit[data-unit-id="${targetID}"]`);
-        expect(
-          target.length === 0 || target.find('.unit-ricon').is(':visible'),
-          'target damaged or destroyed'
-        ).to.equal(true);
-      });
-    });
+  cy.actInPlace(x, y, 'Fire');
+  cy.fireAt(targetX, targetY);
 });
 
-// After choosing Fire, click the target
+// After choosing Fire, click the target and wait until the attack has played out: the target
+// destroyed or showing damage, or (for a hit that leaves it at 10) the page done with the reply
 Cypress.Commands.add('fireAt', (x: number, y: number) => {
   cy.unitAt(x, y)
     .invoke('attr', 'data-unit-id')
     .then((targetID) => {
+      cy.window().then(recordSocketMessages);
       cy.get(`.dmg-square[data-attack-uid="${targetID}"]`).click({ force: true });
-      // the HP icon appears once the damaged target is below 10
-      cy.get(`.game-unit[data-unit-id="${targetID}"] .unit-ricon`).should('be.visible');
+      cy.window({ timeout: 15000 }).should((win) => {
+        const target = Cypress.$(win.document).find(`.game-unit[data-unit-id="${targetID}"]`);
+        const replied = socketMessages(win).some((m) => /"action":\s*"Fire"/.test(String(m)));
+        const idle =
+          pageVar(win, 'ongoingAction') === false &&
+          (pageVar<unknown[]>(win, 'actionQueue') ?? []).length === 0;
+        expect(
+          target.length === 0 || target.find('.unit-ricon').is(':visible') || (replied && idle),
+          'attack played out'
+        ).to.equal(true);
+      });
     });
 });
 
@@ -412,11 +443,7 @@ Cypress.Commands.add('displayedHpAt', (x: number, y: number) => {
 Cypress.Commands.add('activatePower', (power: 'cop' | 'scop') => {
   cy.waitForGameSocket();
   // The power's result comes back on the game's websocket: keep what arrives from here on
-  cy.window().then((win) => {
-    const w = win as unknown as { webSocket: WebSocket; awbwMessages?: unknown[] };
-    w.awbwMessages = [];
-    w.webSocket.addEventListener('message', (e) => w.awbwMessages!.push(e.data));
-  });
+  cy.window().then(recordSocketMessages);
   // Every player has power buttons; only the player to move's ready one is clickable
   cy.get(`.${power}-button[data-power-clickable="true"]`)
     .filter(shown)
@@ -449,15 +476,13 @@ Cypress.Commands.add('missileTargets', () => {
   return cy
     .window({ timeout: 20000 })
     .should((win) => {
-      const got = (win as unknown as { awbwMessages?: unknown[] }).awbwMessages ?? [];
       expect(
-        got.some((m) => findMissileCoords(m)),
+        socketMessages(win).some((m) => findMissileCoords(m)),
         "missileCoords in the power's message"
       ).to.equal(true);
     })
     .then((win) => {
-      const got = (win as unknown as { awbwMessages: unknown[] }).awbwMessages;
-      const msg = got.find((m) => findMissileCoords(m));
+      const msg = socketMessages(win).find((m) => findMissileCoords(m));
       // AWBW's new "Z" engine marks every unit in a Move or Power record with
       // "type": "Detailed"; the classic engine never does
       const zEngine = JSON.stringify(msg).includes('Detailed');

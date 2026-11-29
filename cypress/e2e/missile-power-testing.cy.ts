@@ -34,6 +34,15 @@ describe('missile-power-tests', () => {
     cy.loginFrontend(accountData.StandardAccount, accountData.StandardAccountPass);
   });
 
+  // Resign each started game, even after a failure, so no game is left active
+  let startedGame: string | undefined;
+  afterEach(function () {
+    if (startedGame) {
+      cy.resignGame(data.TestURL, startedGame, accountData.StandardAccountPass);
+    }
+    startedGame = undefined;
+  });
+
   const attack = ({ from, to }: Attack) => cy.attackInPlace(from[0], from[1], to[0], to[1]);
 
   CASES.forEach((c) => {
@@ -50,6 +59,7 @@ describe('missile-power-tests', () => {
           cy.joinAgainAsAnotherCountry(data.TestURL, gameID);
           cy.setCOs(data.TestURL, gameID, [ANDY, c.co]);
           cy.startGame(data.TestURL, gameID);
+          cy.then(() => (startedGame = gameID));
           cy.contains(uuid).should('be.visible');
           cy.enterGame(data.TestURL, uuid);
 

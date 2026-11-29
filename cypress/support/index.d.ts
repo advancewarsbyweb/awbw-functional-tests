@@ -17,6 +17,8 @@ declare namespace Cypress {
 
     resign(password: string): void;
 
+    resignGame(baseUrl: string, gameID: string, password: string): void;
+
     endTurn(): void;
 
     buildUnitOnNthBuilding(position: number, unit?: string): void;
