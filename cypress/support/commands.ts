@@ -429,17 +429,28 @@ Cypress.Commands.add('repairAt', (x: number, y: number) => {
     });
 });
 
-// HP shown on the map (no icon means 10)
+// HP shown on the map (no icon means 10). The page draws an attack's HP icon a second after
+// the attack, and an icon counts as hidden until its image has loaded, so first wait until
+// the icon shows the HP the page holds for the unit
 Cypress.Commands.add('displayedHpAt', (x: number, y: number) => {
+  const shownHp = ($icon: JQuery<HTMLElement>) => {
+    if (!$icon.is(':visible')) return 10;
+    const hp = /\/(\d+)\.gif/.exec($icon.attr('src') ?? '');
+    expect(hp, 'HP icon').to.not.equal(null);
+    return Number(hp![1]);
+  };
   return cy
     .unitAt(x, y)
     .find('.unit-ricon')
-    .then(($icon) => {
-      if (!$icon.is(':visible')) return 10;
-      const hp = /\/(\d+)\.gif/.exec($icon.attr('src') ?? '');
-      expect(hp, 'HP icon').to.not.equal(null);
-      return Number(hp![1]);
-    });
+    .should(($icon) => {
+      const units = unitsInfoOf($icon[0].ownerDocument.defaultView!) ?? {};
+      const held = Number(units[$icon.parent().attr('data-unit-id')!]?.units_hit_points);
+      // hidden HP ("?") has no number to wait for
+      if (Number.isFinite(held)) {
+        expect(shownHp($icon), `HP icon at (${x}, ${y})`).to.equal(held);
+      }
+    })
+    .then(shownHp);
 });
 
 // Activate the CO power ('cop') or super power ('scop') of the player to move
