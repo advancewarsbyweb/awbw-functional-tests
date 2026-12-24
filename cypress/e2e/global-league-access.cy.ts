@@ -16,7 +16,7 @@ describe('global-league-access', () => {
     // Step 1: Login
     cy.loginFrontend(accountData.StandardAccount, accountData.StandardAccountPass);
 
-    // Step 2: Access Global League 
+    // Step 2: Access Global League
     cy.visit(data.TestURL + 'newleague.php');
 
     // Step 3: Interact with elements to set desired game count and game mode (excluding the 'Update' button)
@@ -27,9 +27,8 @@ describe('global-league-access', () => {
     cy.get('input[name="game_type[]"][value="0"]').click(); // Standard
     cy.get('input[name="game_type[]"][value="1"]').click(); // Fog of War
     cy.get('input[name="game_type[]"][value="2"]').click(); // High Funds
-    
 
-    // Verify the Desired Game Count is equal to 3 AND Check the game mode checkboxes have been unchecked 
+    // Verify the Desired Game Count is equal to 3 AND Check the game mode checkboxes have been unchecked
     cy.get('select[name="games"]').should('have.value', '3');
     cy.get('input[name="game_type[]"][value="0"]').should('not.be.checked');
     cy.get('input[name="game_type[]"][value="1"]').should('not.be.checked');

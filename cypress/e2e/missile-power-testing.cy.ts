@@ -29,7 +29,9 @@ describe('missile-power-tests', () => {
   });
 
   beforeEach(function () {
-    cy.wait(20000); // AWBW answers 429 to page loads in quick succession: space the cases out
+    // AWBW answers 429 to page loads in quick succession: space the cases out
+    // eslint-disable-next-line cypress/no-unnecessary-waiting -- rate limit, see above
+    cy.wait(20000);
     cy.visit(data.TestURL);
     cy.loginFrontend(accountData.StandardAccount, accountData.StandardAccountPass);
   });

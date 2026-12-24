@@ -18,7 +18,7 @@ describe('search-user', () => {
     // Step 1: Login
     cy.loginFrontend(accountData.StandardAccount, accountData.StandardAccountPass);
 
-    // Step 2: Search Users 
+    // Step 2: Search Users
     cy.visit(data.TestURL + 'users.php');
     cy.get('#search-text').type(targetUsername); // Type in the target username
     cy.get('#search-content a').contains(targetUsername).should('be.visible'); // Wait for user profiles to load

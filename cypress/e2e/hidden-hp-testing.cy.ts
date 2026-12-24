@@ -29,7 +29,8 @@ describe('hidden-hp-tests', () => {
   afterEach(function () {
     if (startedGame) {
       const gameID = startedGame;
-      cy.wait(3000); // AWBW rate-limits quick page loads
+      // eslint-disable-next-line cypress/no-unnecessary-waiting -- AWBW rate-limits quick page loads
+      cy.wait(3000);
       cy.visit(data.TestURL);
       cy.get('body').then(($body) => {
         if ($body.find('#login-button').length) {
@@ -62,11 +63,13 @@ describe('hidden-hp-tests', () => {
 
         // Look at the game as a guest. Setting up the game made many page loads in a few
         // seconds, and AWBW rate-limits quick page loads, so wait first
+        // eslint-disable-next-line cypress/no-unnecessary-waiting -- rate limit, see above
         cy.wait(5000);
         cy.visit(data.TestURL);
         cy.logoutFrontend();
         cy.get('#login-button').should('be.visible');
-        cy.wait(3000); // AWBW rate-limits quick page loads
+        // eslint-disable-next-line cypress/no-unnecessary-waiting -- AWBW rate-limits quick page loads
+        cy.wait(3000);
         cy.visit(`${data.TestURL}/game.php?games_id=${gameID}`);
 
         // The unit as the server drew it: its HP icon is the "?", and it is shown

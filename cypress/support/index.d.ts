@@ -1,11 +1,17 @@
 declare namespace Cypress {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  // Must match Cypress's own declaration, `any` included
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/no-explicit-any
   interface Chainable<Subject = any> {
     loginFrontend(email: string, password: string): void;
 
     logoutFrontend(): void;
 
-    createGame(baseUrl: string, gameName: string, prefsID: string, gamePassword?: string): any;
+    createGame(
+      baseUrl: string,
+      gameName: string,
+      prefsID: string,
+      gamePassword?: string
+    ): Chainable<string>;
 
     readyTopGame(): void;
 
