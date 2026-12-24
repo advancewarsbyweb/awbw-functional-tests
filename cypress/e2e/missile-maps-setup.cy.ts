@@ -25,11 +25,13 @@ describe('missile-maps-setup', () => {
         cy.loginFrontend(a.StandardAccount, a.StandardAccountPass);
         todo.forEach((c, i) => {
           // AWBW answers 429 to page loads in quick succession: one map every 15 s.
+          // eslint-disable-next-line cypress/no-unnecessary-waiting -- rate limit, see above
           if (i > 0) cy.wait(15000);
           const name = `Missile${c.mapKey.replace(/^Missile|MapId$/g, '')}_${i + 1}`;
           cy.uploadTestMap(data.TestURL, `test_maps/${FILES[c.mapKey]}`, name).then((id) => {
             expect(id, `map id for ${name}`).to.match(/^\d+$/);
             const units = [...PEN, ...(c.co === STURM ? STURM_PEN : []), ...c.units];
+            // eslint-disable-next-line cypress/no-unnecessary-waiting -- AWBW rate-limits quick page loads
             cy.wait(3000);
             cy.placeUnitsInEditor(data.TestURL, id, units);
             data[c.mapKey] = id;

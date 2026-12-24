@@ -76,7 +76,8 @@ Cypress.Commands.add('resign', (password: string) => {
 // Resign a started game so the run leaves no active game behind. In hot seat this resigns the
 // player to move, which ends a 1v1
 Cypress.Commands.add('resignGame', (baseUrl: string, gameID: string, password: string) => {
-  cy.wait(3000); // AWBW rate-limits quick page loads
+  // eslint-disable-next-line cypress/no-unnecessary-waiting -- AWBW rate-limits quick page loads
+  cy.wait(3000);
   cy.visit(`${baseUrl}/game.php?games_id=${gameID}`);
   cy.waitForGameSocket();
   cy.resign(password);
@@ -147,6 +148,7 @@ Cypress.Commands.add('reloadGame', () => {
   cy.reload();
   cy.wait('@fetchActions', { timeout: 20000 });
   cy.waitForGameSocket();
+  // eslint-disable-next-line cypress/no-unnecessary-waiting -- let the page finish setting up
   cy.wait(1000);
 });
 
@@ -154,7 +156,8 @@ Cypress.Commands.add('endTurn', () => {
   cy.waitForGameSocket();
   cy.get(`#end-turn`).click();
   cy.get(`.end-turn-conf-btn`).click();
-  cy.wait(6000); // end turn popup cycle
+  // eslint-disable-next-line cypress/no-unnecessary-waiting -- end turn popup cycle
+  cy.wait(6000);
 });
 
 // Like createGame, with funds settings. mapQuery is e.g. `maps_id=12345`
@@ -424,7 +427,7 @@ Cypress.Commands.add('repairAt', (x: number, y: number) => {
     .then((targetID) => {
       cy.get(`.repair-square[data-repair-id="${targetID}"]`).click({ force: true });
       cy.get('.repair-square').should('not.exist');
-      // a refused repair changes nothing on the page, so just wait
+      // eslint-disable-next-line cypress/no-unnecessary-waiting -- a refused repair changes nothing on the page
       cy.wait(3000);
     });
 });
@@ -543,7 +546,8 @@ Cypress.Commands.add('uploadTestMap', (baseUrl: string, file: string, name: stri
   cy.get('input[name="mapfile"]').selectFile(file);
   cy.get('input[name="name"]').type(name);
   cy.get('form[action="uploadmap.php"] input[type="submit"]').click();
-  cy.wait(3000); // AWBW rate-limits quick page loads
+  // eslint-disable-next-line cypress/no-unnecessary-waiting -- AWBW rate-limits quick page loads
+  cy.wait(3000);
   cy.visit(baseUrl + 'design.php');
   return cy
     .contains('a', name)
